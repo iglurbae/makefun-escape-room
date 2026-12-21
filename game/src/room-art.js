@@ -239,7 +239,7 @@ function drawCabinet(c, state) {
     // keypad plate
     rr(c, x + 38, y + 52, 94, 150, 10); fill(c, '#22323a');
     rr(c, x + 48, y + 62, 74, 30, 5); fill(c, '#bfe3c8');
-    const shown = (state.keypadEntry + '····').slice(0, 4).split('').join(' ');
+    const shown = (state.keypadEntry + '----').slice(0, 4).split('').join(' ');
     text(c, shown, x + w / 2, y + 78, 15, '#173d24', 'center', '700', 'monospace');
     for (let r = 0; r < 4; r++) for (let col = 0; col < 3; col++) {
       const bx = x + 52 + col * 28, by = y + 104 + r * 24;
