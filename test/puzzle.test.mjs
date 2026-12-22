@@ -1,15 +1,16 @@
-// Logic tests: full six-lock solve path, wrong paths, hint chain, shots.
+// Logic tests: full seven-lock solve path, wrong paths, hint chain, shots.
 import assert from 'node:assert';
 import {
   newGame, clickHotspot, pressKeypad, turnDial, commitDial,
   rotateMirror, mirrorBeam, pressBell, toggleWeight, submitScale,
+  rotateRing, orreryAligned,
   selectItem, nextHint, shotState, locksOpen, score, grade, has,
-  MIRROR_SOLUTION, CHIME_SEQ,
+  MIRROR_SOLUTION, CHIME_SEQ, ORRERY_SOLUTION,
 } from '../game/src/puzzle-state.js';
 
 let s = newGame();
 assert.match(nextHint(s), /plant/);
-assert.deepEqual(locksOpen(s), [false, false, false, false, false, false]);
+assert.deepEqual(locksOpen(s), [false, false, false, false, false, false, false]);
 // Lock 1
 assert.equal(clickHotspot(s, 'drawer'), 'error');
 assert.equal(clickHotspot(s, 'plant'), 'pickup');
@@ -63,8 +64,21 @@ toggleWeight(s, 8); toggleWeight(s, 2);
 assert.equal(submitScale(s), 'error'); // 10, too light
 toggleWeight(s, 2); toggleWeight(s, 3);
 assert.equal(submitScale(s), 'unlock'); // 8+3=11
-assert.ok(has(s, 'ironKey'));
-assert.deepEqual(locksOpen(s), [true, true, true, true, true, true]);
+assert.ok(has(s, 'starKey') && !has(s, 'ironKey'));
+// Lock 7: wind the orrery with the star key, align the three rings
+assert.match(nextHint(s), /star key/);
+assert.equal(rotateRing(s, 0), 'error'); // not wound yet
+selectItem(s, 'starKey');
+assert.equal(clickHotspot(s, 'prints'), 'open-orrery');
+assert.ok(s.orreryWound && !has(s, 'starKey'));
+assert.ok(s.clues.length >= 3); // journal collected clock/note/prints clues
+for (let i = 0; i < 3; i++) {
+  while (s.orreryRings[i] !== ORRERY_SOLUTION[i]) ev = rotateRing(s, i, 1);
+}
+assert.equal(ev, 'unlock');
+assert.equal(orreryAligned(s), 3);
+assert.ok(s.orrerySolved && has(s, 'ironKey'));
+assert.deepEqual(locksOpen(s), [true, true, true, true, true, true, true]);
 // Door + score/grade
 selectItem(s, 'ironKey');
 assert.equal(clickHotspot(s, 'door'), 'win');
@@ -72,10 +86,12 @@ assert.equal(s.won, true);
 assert.ok(score(s, 600) > 100);
 assert.match(grade(s, 300), /^[SABC] —/);
 // shot presets consistent
-for (const name of ['cover', 'mirror', 'chime', 'scale', 'win']) {
+for (const name of ['cover', 'mirror', 'chime', 'scale', 'orrery', 'win']) {
   const st = shotState(name);
   assert.ok(st.items.length >= 2, name);
 }
 assert.equal(shotState('win').won, true);
 assert.equal(shotState('scale').scaleSelected.reduce((a, b) => a + b, 0), 10);
+assert.equal(orreryAligned(shotState('orrery')), 2);
+assert.equal(shotState('win').orrerySolved, true);
 console.log('all puzzle tests passed');

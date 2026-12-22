@@ -1,4 +1,4 @@
-// Pure puzzle logic for The Clockmaker's Vault v2: six chained locks in
+// Pure puzzle logic for The Clockmaker's Vault v3: seven chained locks in
 // one transforming room.
 // Lock 1: desk drawer (brass key hidden in the plant pot).
 // Lock 2: keypad cabinet (code is the stopped clock's time, 7:42 -> 0742).
@@ -9,7 +9,10 @@
 // Lock 5: screwdriver opens the clock panel, moon gear restarts the clock,
 //         then repeat the 5-bell chime it plays -> pouch of brass WEIGHTS.
 // Lock 6: the desk balance: weights summing to exactly 11 open its
-//         counterweight drawer -> IRON KEY. Then the door.
+//         counterweight drawer -> STAR KEY (winds the orrery).
+// Lock 7: the orrery under the Sun/Moon/Star prints: wind it with the star
+//         key, then rotate its three rings (8 stops each) until Sun, Moon
+//         and Star stand in one line -> the glass case opens: IRON KEY.
 
 export const KEYPAD_CODE = '0742';
 export const DIAL_COMBO = [12, 4, 27];
@@ -19,6 +22,9 @@ export const CHIME_SEQ = [2, 0, 3, 1, 2];      // bells 0..3, low to high
 export const BELL_NAMES = ['Harbour bell', 'Chapel bell', 'Clock bell', 'Gull bell'];
 export const WEIGHTS = [1, 2, 3, 5, 8];
 export const SCALE_TARGET = 11;
+export const ORRERY_RINGS = ['Sun ring', 'Moon ring', 'Star ring'];
+export const ORRERY_SOLUTION = [0, 0, 0];      // all three at the top stop: one line
+export const ORRERY_START = [4, 2, 6];
 
 export const ITEMS = {
   brassKey: { name: 'Brass key', blurb: 'Small, warm, smells of soil.' },
@@ -29,6 +35,7 @@ export const ITEMS = {
   prism: { name: 'Sun prism', blurb: 'It splits harbour light into a ribbon.' },
   moonGear: { name: 'Moon gear', blurb: 'Silver teeth, one moon engraved.' },
   weights: { name: 'Brass weights', blurb: '1, 2, 3, 5 and 8. For a balance.' },
+  starKey: { name: 'Star key', blurb: 'A winding key, its bow a tiny star.' },
   ironKey: { name: 'Iron key', blurb: 'Heavy. This is the way out.' },
 };
 
@@ -42,8 +49,9 @@ export function newGame() {
     prismFitted: false, mirrorAngles: [0, 1, 2], mirrorSolved: false,
     panelOpen: false, gearFitted: false, chimeProgress: [], chimeSolved: false,
     scaleSelected: [], scaleSolved: false,
-    hintsUsed: 0, moves: 0, won: false,
-    message: 'The clockmaker locked you in with his clocks. Six locks. Find a way out.',
+    orreryWound: false, orreryRings: [...ORRERY_START], orrerySolved: false,
+    clues: [], hintsUsed: 0, moves: 0, won: false,
+    message: 'The clockmaker locked you in with his clocks. Seven locks. Find a way out.',
     lastProgressAt: 0,
   };
 }
@@ -56,19 +64,24 @@ function take(state, id) {
   if (state.selected === id) state.selected = null;
 }
 export function has(state, id) { return state.items.includes(id); }
+// Journal: every clue the room teaches is written down (J / JOURNAL button).
+export function clue(state, line) {
+  if (!state.clues.includes(line)) state.clues.push(line);
+}
 export function locksOpen(state) {
   return [state.drawerOpen, state.cabinetOpen, state.safeOpen,
-    state.mirrorSolved, state.chimeSolved, state.scaleSolved];
+    state.mirrorSolved, state.chimeSolved, state.scaleSolved, state.orrerySolved];
 }
 export function score(state, elapsedSec) {
-  const base = 6000 - Math.floor(elapsedSec) * 2 - state.hintsUsed * 250 - state.moves * 5;
+  const base = 7000 - Math.floor(elapsedSec) * 2 - state.hintsUsed * 250 - state.moves * 5
+    + state.clues.length * 25;
   return Math.max(100, base);
 }
 export function grade(state, elapsedSec) {
   const s = score(state, elapsedSec);
-  if (state.hintsUsed === 0 && elapsedSec < 420) return 'S — Master of the Vault';
-  if (s >= 4500) return 'A — Sharp as a clock hand';
-  if (s >= 3200) return 'B — The gulls approve';
+  if (state.hintsUsed === 0 && elapsedSec < 480) return 'S — Master of the Vault';
+  if (s >= 5200) return 'A — Sharp as a clock hand';
+  if (s >= 3700) return 'B — The gulls approve';
   return 'C — Out is out';
 }
 
@@ -86,6 +99,7 @@ export function clickHotspot(state, spot, now = 0) {
     }
     case 'clock': {
       state.clockRead = true;
+      clue(state, `The grandfather clock stopped at ${CLOCK_TIME}.`);
       if (state.chimeSolved) { say(state, 'The clock ticks again, smug as a cat. 7:43, and counting.'); return 'info'; }
       if (state.gearFitted) {
         say(state, 'The restarted clock plays five bells. Listen, then ring them back in order.');
@@ -112,7 +126,21 @@ export function clickHotspot(state, spot, now = 0) {
     }
     case 'prints': {
       state.printsRead = true;
-      say(state, 'Three framed prints: SUN 12 · MOON 4 · STAR 27. Under the Moon print, tiny script: "light first, then bells, then balance."');
+      clue(state, 'Prints: SUN 12 · MOON 4 · STAR 27 — "light, then bells, then balance, then the line."');
+      if (state.orrerySolved) { say(state, 'Sun, Moon and Star stand in one line above the open glass case.'); return 'info'; }
+      if (state.orreryWound) {
+        say(state, 'The orrery turns under the prints. Rotate its three rings until Sun, Moon and Star stand in one line.');
+        return 'open-orrery';
+      }
+      if (state.selected === 'starKey') {
+        state.orreryWound = true; take(state, 'starKey'); progress(state, now);
+        clue(state, 'Orrery: wind with the star key; align Sun, Moon, Star in one line.');
+        say(state, 'The star key winds the ORRERY under the prints — three brass rings, Sun, Moon and Star, waiting to stand in one line.');
+        return 'open-orrery';
+      }
+      say(state, has(state, 'starKey')
+        ? 'Under the prints sits a glass-cased ORRERY. Select the star key, then click it to wind.'
+        : 'Three framed prints: SUN 12 · MOON 4 · STAR 27. Tiny script: "light, then bells, then balance, then the line." Below them, a glass-cased orrery sleeps.');
       return 'info';
     }
     case 'drawer': {
@@ -120,6 +148,7 @@ export function clickHotspot(state, spot, now = 0) {
       if (state.selected === 'brassKey') {
         state.drawerOpen = true; take(state, 'brassKey');
         give(state, 'screwdriver'); give(state, 'note'); progress(state, now);
+        clue(state, 'Drawer note: "Sun first, then Moon, then Star."');
         say(state, 'LOCK 1 OPEN. Inside: a SCREWDRIVER and a note — "Sun first, then Moon, then Star."');
         return 'unlock';
       }
@@ -171,7 +200,7 @@ export function clickHotspot(state, spot, now = 0) {
       if (state.doorOpen) { say(state, 'Morning, and the whole street waking up.'); return 'info'; }
       if (state.selected === 'ironKey') {
         state.doorOpen = true; state.won = true; take(state, 'ironKey'); progress(state, now);
-        say(state, 'Six locks, one key, and the iron key turns like it was oiled yesterday. You are out.');
+        say(state, 'Seven locks, one key, and the iron key turns like it was oiled yesterday. You are out.');
         return 'win';
       }
       say(state, has(state, 'ironKey')
@@ -296,14 +325,36 @@ export function toggleWeight(state, w) {
 export function submitScale(state, now = 0) {
   const sum = state.scaleSelected.reduce((a, b) => a + b, 0);
   if (sum === SCALE_TARGET) {
-    state.scaleSolved = true; give(state, 'ironKey'); progress(state, now);
-    say(state, 'LOCK 6 OPEN — perfectly balanced. The counterweight drawer slides out: the IRON KEY.');
+    state.scaleSolved = true; give(state, 'starKey'); progress(state, now);
+    clue(state, 'Balance drawer: a star key — it winds something under the prints.');
+    say(state, 'LOCK 6 OPEN — perfectly balanced. The counterweight drawer slides out: a STAR KEY, not the iron one. One lock left.');
     return 'unlock';
   }
   say(state, sum < SCALE_TARGET
     ? `Too light: ${sum} against ${SCALE_TARGET}. The drawer stays shut.`
     : `Too heavy: ${sum} against ${SCALE_TARGET}. The beam slams down.`);
   return 'error';
+}
+
+// Lock 7: rotate one orrery ring by one 45-degree stop; solved when all
+// three rings stand at their alignment stops in one line.
+export function orreryAligned(state) {
+  return state.orreryRings.filter((r, i) => r === ORRERY_SOLUTION[i]).length;
+}
+export function rotateRing(state, i, dir = 1, now = 0) {
+  if (state.orrerySolved) return 'info';
+  if (!state.orreryWound) { say(state, 'The orrery is asleep. It needs winding first.'); return 'error'; }
+  state.orreryRings[i] = ((state.orreryRings[i] + dir) % 8 + 8) % 8;
+  if (state.orreryRings.every((r, j) => r === ORRERY_SOLUTION[j])) {
+    state.orrerySolved = true; give(state, 'ironKey'); progress(state, now);
+    say(state, 'LOCK 7 OPEN — Sun, Moon and Star in one line. The glass case sighs open: the IRON KEY.');
+    return 'unlock';
+  }
+  const n = orreryAligned(state);
+  say(state, n === 0
+    ? `The ${ORRERY_RINGS[i].toLowerCase()} clicks to stop ${state.orreryRings[i]}. Nothing lines up yet.`
+    : `${n} of 3 rings in line. The case hums, almost awake.`);
+  return 'click';
 }
 
 export function selectItem(state, id) {
@@ -326,6 +377,8 @@ export function nextHint(state) {
   if (!state.gearFitted) return 'Select the moon gear, then click the clock to fit it in the crescent socket.';
   if (!state.chimeSolved) return 'Watch the clock flash its five bells, then ring the same five in order.';
   if (!state.scaleSolved) return 'Click the desk balance. Choose brass weights that sum to exactly 11, then pull the lever.';
+  if (!state.orreryWound) return 'Select the star key, then click the orrery under the Sun/Moon/Star prints to wind it.';
+  if (!state.orrerySolved) return 'Rotate each orrery ring (click a ring, or keys 1-3) until Sun, Moon and Star stand in one line — the panel shows how many rings are in line.';
   if (!state.doorOpen) return 'Select the iron key, then click the door.';
   return 'Walk out.';
 }
@@ -368,14 +421,25 @@ export function shotState(name) {
     s.scaleSelected = [8, 2];
     s.message = 'Pan holds 10. The stone says 11. One more weight…';
     s.moves = 26;
+  } else if (name === 'orrery') {
+    base(); s.prismFitted = true; s.mirrorAngles = [...MIRROR_SOLUTION]; s.mirrorSolved = true;
+    s.panelOpen = true; s.gearFitted = true; s.chimeProgress = [...CHIME_SEQ]; s.chimeSolved = true;
+    s.scaleSelected = [8, 3]; s.scaleSolved = true;
+    s.orreryWound = true; s.orreryRings = [0, 3, 0];
+    s.items = ['screwdriver', 'note', 'pocketWatch', 'weights'];
+    s.clues = ['Prints: SUN 12 · MOON 4 · STAR 27', 'Orrery: align Sun, Moon, Star in one line.'];
+    s.message = 'Two rings in line. One more turn of the Moon ring…';
+    s.moves = 31;
   } else if (name === 'win') {
     base(); s.prismFitted = true; s.mirrorAngles = [...MIRROR_SOLUTION]; s.mirrorSolved = true;
     s.panelOpen = true; s.gearFitted = true; s.chimeProgress = [...CHIME_SEQ]; s.chimeSolved = true;
     s.scaleSelected = [8, 3]; s.scaleSolved = true;
+    s.orreryWound = true; s.orreryRings = [...ORRERY_SOLUTION]; s.orrerySolved = true;
     s.doorOpen = true; s.won = true;
     s.items = ['screwdriver', 'note', 'pocketWatch'];
-    s.message = 'Six locks, one key, and the iron key turns like it was oiled yesterday.';
-    s.moves = 29;
+    s.clues = ['Prints: SUN 12 · MOON 4 · STAR 27', 'Orrery: Sun, Moon, Star in one line.'];
+    s.message = 'Seven locks, one key, and the iron key turns like it was oiled yesterday.';
+    s.moves = 34;
   }
   return s;
 }

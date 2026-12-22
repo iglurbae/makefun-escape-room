@@ -1,15 +1,17 @@
-// The Clockmaker's Vault v2 — one transforming room, six chained locks:
-// drawer, keypad, dial safe, harbour-light mirrors, five bells, balance.
+// The Clockmaker's Vault v3 — one transforming room, seven chained locks:
+// drawer, keypad, dial safe, harbour-light mirrors, five bells, balance,
+// and the orrery alignment. Plus a clue journal and win confetti.
 // Canvas point-and-click: hotspots, inventory select-and-use, close-up
 // lock panels, tiered stall hint, timer, score, procedural sound, keyboard.
 import {
   newGame, clickHotspot, pressKeypad, turnDial, commitDial,
   rotateMirror, mirrorBeam, pressBell, toggleWeight, submitScale,
+  rotateRing, orreryAligned,
   selectItem, useHint, shotState, locksOpen, score, grade,
   ITEMS, CHIME_SEQ, WEIGHTS, SCALE_TARGET,
 } from './puzzle-state.js';
 import { W, H, HOTSPOTS, drawRoom, drawItemIcon, rr, text, INK, CREAM, TEAL, TEAL_D, BRASS, BRASS_L, CORAL } from './room-art.js';
-import { drawKeypad, drawDial, drawMirror, drawChime, drawScale } from './lock-overlays.js';
+import { drawKeypad, drawDial, drawMirror, drawChime, drawScale, drawOrrery, drawJournal } from './lock-overlays.js';
 import { playSound, tickSound, bellTone } from './sound.js';
 
 const canvas = document.getElementById('game');
@@ -21,15 +23,26 @@ const params = new URLSearchParams(location.search);
 const shot = params.get('shot');
 
 let state = shot ? shotState(shot) : newGame();
-let overlay = ['keypad', 'dial', 'mirror', 'chime', 'scale'].includes(shot) ? shot : null;
+let overlay = ['keypad', 'dial', 'mirror', 'chime', 'scale', 'orrery'].includes(shot) ? shot : null;
 let overlayButtons = [];
 let hoverId = null;
 let chimePlayAt = null; // performance.now() when bell playback started
 let startedAt = performance.now();
-let frozenElapsed = shot === 'cover' ? 354 : shot === 'mirror' ? 412 : shot === 'chime' ? 528 : shot === 'scale' ? 611 : shot === 'win' ? 684 : null;
+let frozenElapsed = shot === 'cover' ? 354 : shot === 'mirror' ? 412 : shot === 'chime' ? 528 : shot === 'scale' ? 611 : shot === 'orrery' ? 702 : shot === 'win' ? 764 : null;
 let winElapsed = frozenElapsed;
 let shakeUntil = 0;
 let floaters = []; // {str, x, y, born}
+let confetti = []; // {x, y, vx, vy, rot, col, born} — win celebration
+function burstConfetti(now) {
+  const cols = ['#f2c14e', '#d96a4a', '#2e7d5b', '#38618c', '#8a5aa0', '#f6ead2'];
+  for (let i = 0; i < 140; i++) {
+    confetti.push({
+      x: 640 + (Math.random() - 0.5) * 240, y: 300,
+      vx: (Math.random() - 0.5) * 520, vy: -(180 + Math.random() * 340),
+      rot: Math.random() * 6.28, col: cols[i % cols.length], born: now,
+    });
+  }
+}
 let lastTickSecond = -1;
 let lastBellStep = -1;
 
@@ -56,6 +69,7 @@ function act(event) {
   if (event === 'open-dial') overlay = 'dial';
   if (event === 'open-mirror') overlay = 'mirror';
   if (event === 'open-scale') overlay = 'scale';
+  if (event === 'open-orrery') overlay = 'orrery';
   if (event === 'open-chime') { overlay = 'chime'; playChime(); }
   if (event === 'unlock') {
     overlay = null;
@@ -65,12 +79,12 @@ function act(event) {
     const id = state.items[state.items.length - 1];
     floaters.push({ str: `+ ${ITEMS[id].name}`, x: 640, y: 330, born: performance.now() });
   }
-  if (event === 'win') { overlay = null; winElapsed = elapsed(); }
+  if (event === 'win') { overlay = null; winElapsed = elapsed(); burstConfetti(performance.now()); }
   announce();
 }
 
 function restart() {
-  state = newGame(); overlay = null; floaters = [];
+  state = newGame(); overlay = null; floaters = []; confetti = [];
   startedAt = performance.now(); winElapsed = null; frozenElapsed = null;
   announce();
 }
@@ -79,23 +93,25 @@ function restart() {
 function drawHud(now) {
   // top bar
   ctx.fillStyle = TEAL_D; ctx.fillRect(0, 0, W, 60);
-  text(ctx, 'THE CLOCKMAKER’S VAULT', 24, 31, 25, CREAM, 'left');
-  text(ctx, '6 locks · light · bells · balance · 1 way out', 24, 52, 13, BRASS_L, 'left', '400');
+  text(ctx, 'CLOCKMAKER’S VAULT', 24, 31, 23, CREAM, 'left');
+  text(ctx, '7 locks · light · bells · balance · orrery · 1 way out', 24, 52, 13, BRASS_L, 'left', '400');
   const locks = locksOpen(state);
   locks.forEach((open, i) => {
-    const x = 414 + i * 86;
-    rr(ctx, x, 12, 78, 36, 18); ctx.fillStyle = open ? '#2e7d5b' : 'rgba(246,234,210,0.14)'; ctx.fill();
-    text(ctx, `${open ? '✓' : '🔒'} ${i + 1}`, x + 40, 31, 16, CREAM);
+    const x = 372 + i * 72;
+    rr(ctx, x, 12, 64, 36, 18); ctx.fillStyle = open ? '#2e7d5b' : 'rgba(246,234,210,0.14)'; ctx.fill();
+    text(ctx, `${open ? '✓' : '🔒'} ${i + 1}`, x + 32, 31, 15, CREAM);
   });
-  text(ctx, `⏱ ${fmt(elapsed())}`, 1006, 31, 24, CREAM, 'center', '700', 'monospace');
+  text(ctx, `⏱ ${fmt(elapsed())}`, 928, 31, 22, CREAM, 'center', '700', 'monospace');
+  rr(ctx, 972, 10, 88, 40, 20); ctx.fillStyle = overlay === 'journal' ? TEAL : 'rgba(246,234,210,0.16)'; ctx.fill();
+  text(ctx, `📓 ${state.clues.length}`, 1016, 31, 16, CREAM);
   // hint button: glows only when the player has stalled
   const stalled = !state.won && elapsed() - state.lastProgressAt > 45;
   const pulse = stalled ? 0.65 + Math.sin(now / 220) * 0.35 : 1;
-  rr(ctx, 1086, 10, 92, 40, 20);
+  rr(ctx, 1068, 10, 88, 40, 20);
   ctx.fillStyle = stalled ? `rgba(217,106,74,${pulse})` : 'rgba(246,234,210,0.16)'; ctx.fill();
-  text(ctx, '💡 HINT', 1132, 31, 17, CREAM);
-  rr(ctx, 1188, 10, 76, 40, 20); ctx.fillStyle = 'rgba(246,234,210,0.16)'; ctx.fill();
-  text(ctx, '↺ NEW', 1226, 31, 16, CREAM);
+  text(ctx, '💡 HINT', 1112, 31, 16, CREAM);
+  rr(ctx, 1164, 10, 100, 40, 20); ctx.fillStyle = 'rgba(246,234,210,0.16)'; ctx.fill();
+  text(ctx, '↺ NEW', 1214, 31, 16, CREAM);
   // message strip
   ctx.fillStyle = '#22323a'; ctx.fillRect(0, 60, W, 44);
   ctx.fillStyle = BRASS; ctx.fillRect(0, 60, 6, 44);
@@ -119,7 +135,7 @@ function drawHud(now) {
     }
   }
   text(ctx, `Hints ${state.hintsUsed}`, 1240, 664, 14, 'rgba(246,234,210,0.75)', 'right', '400');
-  text(ctx, 'H hint · Esc close', 1240, 692, 13, 'rgba(246,234,210,0.55)', 'right', '400');
+  text(ctx, 'H hint · J journal · Esc close', 1240, 692, 13, 'rgba(246,234,210,0.55)', 'right', '400');
 }
 
 function drawWin(now) {
@@ -132,9 +148,9 @@ function drawWin(now) {
   ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
   ctx.strokeStyle = BRASS; ctx.lineWidth = 4; rr(ctx, x, y, w, h, 20); ctx.stroke();
   text(ctx, '☀ YOU ESCAPED ☀', 640, y + 62, 44, TEAL);
-  text(ctx, 'Light, bells and balance let you go. Behind you, the clock ticks on.', 640, y + 112, 18, INK, 'center', '400');
+  text(ctx, 'Light, bells, balance and the aligned orrery let you go.', 640, y + 112, 18, INK, 'center', '400');
   const secs = winElapsed ?? elapsed();
-  text(ctx, `Time ${fmt(secs)}  ·  Hints ${state.hintsUsed}  ·  Moves ${state.moves}`, 640, y + 150, 21, INK, 'center', '700', 'monospace');
+  text(ctx, `Time ${fmt(secs)} · Hints ${state.hintsUsed} · Moves ${state.moves} · Clues ${state.clues.length}`, 640, y + 150, 18, INK, 'center', '700', 'monospace');
   text(ctx, `SCORE ${score(state, secs).toLocaleString('en-US')}`, 640, y + 186, 26, CORAL, 'center', '700', 'monospace');
   text(ctx, grade(state, secs), 640, y + 216, 18, '#5a6a72', 'center', '400');
   rr(ctx, 640 - 130, y + 228, 260, 52, 26); ctx.fillStyle = CORAL; ctx.fill();
@@ -155,6 +171,8 @@ function frame(now) {
   if (overlay === 'dial') overlayButtons = drawDial(ctx, state, shake);
   if (overlay === 'mirror') overlayButtons = drawMirror(ctx, state, mirrorBeam(state), t);
   if (overlay === 'scale') overlayButtons = drawScale(ctx, state, WEIGHTS, SCALE_TARGET);
+  if (overlay === 'orrery') overlayButtons = drawOrrery(ctx, state, orreryAligned(state), t);
+  if (overlay === 'journal') overlayButtons = drawJournal(ctx, state);
   if (overlay === 'chime') {
     // playback: five bells, 650ms apart, flash + tone on each beat
     let flash = shot === 'chime' ? CHIME_SEQ[2] : -1, playing = false;
@@ -170,6 +188,17 @@ function frame(now) {
   drawHud(now);
   if (state.won && winShownAt === null) winShownAt = now;
   drawWin(now);
+  // confetti physics (deterministic-ish celebration, ~2.6s)
+  if (shot === 'win' && confetti.length === 0) burstConfetti(now - 700);
+  confetti = confetti.filter((p) => now - p.born < 2600);
+  for (const p of confetti) {
+    const dt = (now - p.born) / 1000;
+    const px = p.x + p.vx * dt, py = p.y + p.vy * dt + 420 * dt * dt;
+    ctx.save(); ctx.translate(px, py); ctx.rotate(p.rot + dt * 6);
+    ctx.globalAlpha = Math.max(0, 1 - dt / 2.6);
+    ctx.fillStyle = p.col; ctx.fillRect(-6, -3, 12, 6);
+    ctx.restore(); ctx.globalAlpha = 1;
+  }
   // floaters
   floaters = floaters.filter((f) => now - f.born < 1500);
   for (const f of floaters) {
@@ -204,8 +233,9 @@ canvas.addEventListener('pointerdown', (e) => {
   // win panel button
   if (state.won && inRect(p, { x: 510, y: 486, w: 260, h: 52 })) { winShownAt = null; restart(); playSound('click'); return; }
   // HUD buttons
-  if (inRect(p, { x: 1086, y: 10, w: 92, h: 40 })) { act(useHint(state)); return; }
-  if (inRect(p, { x: 1188, y: 10, w: 76, h: 40 })) { winShownAt = null; restart(); playSound('click'); return; }
+  if (inRect(p, { x: 972, y: 10, w: 88, h: 40 })) { overlay = overlay === 'journal' ? null : 'journal'; playSound('click'); return; }
+  if (inRect(p, { x: 1068, y: 10, w: 88, h: 40 })) { act(useHint(state)); return; }
+  if (inRect(p, { x: 1164, y: 10, w: 100, h: 40 })) { winShownAt = null; restart(); playSound('click'); return; }
   // inventory slots
   if (p.y > 636) {
     for (let i = 0; i < state.items.length; i++) {
@@ -215,7 +245,8 @@ canvas.addEventListener('pointerdown', (e) => {
   }
   // overlay buttons
   if (overlay) {
-    const b = overlayButtons.find((btn) => inRect(p, btn));
+    // later buttons win overlaps (orrery inner rings over outer rings)
+    const b = [...overlayButtons].reverse().find((btn) => inRect(p, btn));
     if (!b) return;
     if (b.id === 'close') { overlay = null; playSound('click'); return; }
     if (b.id.startsWith('key:')) { act(pressKeypad(state, b.id.slice(4), elapsed())); return; }
@@ -229,6 +260,8 @@ canvas.addEventListener('pointerdown', (e) => {
     }
     if (b.id.startsWith('weight:')) { act(toggleWeight(state, Number(b.id.slice(7)))); return; }
     if (b.id === 'scale:submit') { act(submitScale(state, elapsed())); return; }
+    if (b.id.startsWith('ringback:')) { act(rotateRing(state, Number(b.id.slice(9)), -1, elapsed())); return; }
+    if (b.id.startsWith('ring:')) { act(rotateRing(state, Number(b.id.slice(5)), 1, elapsed())); return; }
     return;
   }
   // room hotspots (later entries win overlaps: plant/desk over desk body)
@@ -239,6 +272,7 @@ canvas.addEventListener('pointerdown', (e) => {
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { overlay = null; return; }
   if (e.key === 'h' || e.key === 'H') { act(useHint(state)); return; }
+  if (e.key === 'j' || e.key === 'J') { overlay = overlay === 'journal' ? null : 'journal'; return; }
   if (overlay === 'keypad') {
     if (/^[0-9]$/.test(e.key)) act(pressKeypad(state, e.key, elapsed()));
     else if (e.key === 'Enter') act(pressKeypad(state, 'enter', elapsed()));
@@ -260,6 +294,11 @@ window.addEventListener('keydown', (e) => {
     const n = Number(e.key);
     if (n >= 1 && n <= 4 && chimePlayAt === null) act(pressBell(state, n - 1, elapsed()));
     else if (e.key === 'r' || e.key === 'R') playChime();
+    return;
+  }
+  if (overlay === 'orrery') {
+    const m = /^Digit([1-3])$/.exec(e.code || '');
+    if (m) act(rotateRing(state, Number(m[1]) - 1, e.shiftKey ? -1 : 1, elapsed()));
     return;
   }
   if (overlay === 'scale') {

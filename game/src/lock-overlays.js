@@ -222,4 +222,75 @@ export function drawScale(c, state, weights, target) {
   return buttons;
 }
 
+// Lock 7: the orrery — three concentric rings (Sun/Moon/Star), 8 stops
+// each. Click a ring (or its ◀ ▶ buttons) to rotate it one stop; the
+// alignment line at the top lights up as rings fall into line.
+export function drawOrrery(c, state, aligned, t = 0) {
+  const w = 820, h = 452, x = 640 - w / 2, y = 128;
+  const buttons = panel(c, x, y, w, h, 'LOCK 7 · THE ORRERY',
+    'Rotate each ring until Sun, Moon and Star stand in one line.');
+  const cx = x + 300, cy = y + 238;
+  const rings = [
+    { r: 148, col: '#f2c14e', glyph: '☀', name: 'SUN' },
+    { r: 108, col: '#9db8c9', glyph: '☾', name: 'MOON' },
+    { r: 68, col: '#8a5aa0', glyph: '★', name: 'STAR' },
+  ];
+  // alignment line (the "one line" the prints promise)
+  c.strokeStyle = aligned === 3 ? '#2e7d5b' : 'rgba(217,106,74,0.55)';
+  c.lineWidth = aligned === 3 ? 5 : 3; c.setLineDash([8, 6]);
+  c.beginPath(); c.moveTo(cx, cy - 178); c.lineTo(cx, cy + 178); c.stroke(); c.setLineDash([]);
+  text(c, 'THE LINE', cx + 56, cy + 172, 13, CORAL);
+  rings.forEach((ring, i) => {
+    c.strokeStyle = ring.col; c.lineWidth = 7;
+    c.beginPath(); c.arc(cx, cy, ring.r, 0, 7); c.stroke();
+    for (let sIdx = 0; sIdx < 8; sIdx++) {
+      const a = (sIdx / 8) * Math.PI * 2 - Math.PI / 2;
+      c.fillStyle = 'rgba(33,50,58,0.35)';
+      c.beginPath(); c.arc(cx + Math.cos(a) * ring.r, cy + Math.sin(a) * ring.r, 4, 0, 7); c.fill();
+    }
+    const a = (state.orreryRings[i] / 8) * Math.PI * 2 - Math.PI / 2
+      + Math.sin(t * 2 + i) * 0.01;
+    const gx = cx + Math.cos(a) * ring.r, gy = cy + Math.sin(a) * ring.r;
+    c.fillStyle = '#fff8e6'; c.beginPath(); c.arc(gx, gy, 25, 0, 7); c.fill();
+    c.strokeStyle = ring.col; c.lineWidth = 4; c.beginPath(); c.arc(gx, gy, 25, 0, 7); c.stroke();
+    text(c, ring.glyph, gx, gy + 2, 30, ring.col === '#f2c14e' ? '#c98a2d' : ring.col);
+    // whole ring is clickable (annulus approximated by its bounding box,
+    // outer rings listed first so inner rings win overlaps in main.js)
+    buttons.push({ id: `ring:${i}`, x: cx - ring.r - 16, y: cy - ring.r - 16, w: (ring.r + 16) * 2, h: (ring.r + 16) * 2 });
+  });
+  c.fillStyle = BRASS; c.beginPath(); c.arc(cx, cy, 17, 0, 7); c.fill();
+  text(c, '✦', cx, cy + 1, 20, INK);
+  // side controls + progress
+  const sx = x + 540;
+  text(c, `${aligned} of 3 rings in line`, sx + 110, y + 118, 21, aligned === 3 ? '#2e7d5b' : INK);
+  rings.forEach((ring, i) => {
+    const by = y + 148 + i * 78;
+    text(c, `${ring.glyph} ${ring.name} · stop ${state.orreryRings[i]}`, sx + 110, by + 16, 17, INK);
+    const back = { id: `ringback:${i}`, x: sx + 24, y: by + 30, w: 80, h: 40 };
+    const fwd = { id: `ring:${i}`, x: sx + 116, y: by + 30, w: 80, h: 40 };
+    buttons.push(button(c, back, '◀', '#22323a', CREAM, 20));
+    buttons.push(button(c, fwd, '▶', TEAL, CREAM, 20));
+    text(c, String(i + 1), sx + 6, by + 51, 14, '#5a6a72', 'center', '700', 'monospace');
+  });
+  text(c, 'Click a ring or use 1–3 (Shift+1–3 turns back).', x + w / 2, y + h - 18, 14, '#5a6a72', 'center', '400');
+  return buttons;
+}
+
+// Journal: every clue the room has taught, written down.
+export function drawJournal(c, state) {
+  const w = 760, h = 452, x = 640 - w / 2, y = 128;
+  const buttons = panel(c, x, y, w, h, '📓 JOURNAL',
+    'Everything the room has told you, in order. (J or Esc closes)');
+  const lines = state.clues.length ? state.clues
+    : ['Nothing written yet. Search the room; clues land here.'];
+  lines.slice(-9).forEach((line, i) => {
+    const ly = y + 118 + i * 36;
+    rr(c, x + 48, ly - 22, w - 96, 32, 8);
+    c.fillStyle = i % 2 ? '#efe0bd' : '#fbf3dd'; c.fill();
+    text(c, `• ${line}`, x + 68, ly - 5, 16, INK, 'left', '400');
+  });
+  text(c, `Clues found: ${state.clues.length} · each one is worth +25 score`, x + w / 2, y + h - 20, 15, '#5a6a72', 'center', '400');
+  return buttons;
+}
+
 export { TEAL_D };

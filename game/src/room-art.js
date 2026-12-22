@@ -7,7 +7,7 @@ export const BRASS = '#c98a2d', BRASS_L = '#e8b45a', CORAL = '#d96a4a', WOOD = '
 export const HOTSPOTS = [
   { id: 'window', x: 36, y: 124, w: 250, h: 346, label: 'Window' },
   { id: 'clock', x: 306, y: 124, w: 130, h: 512, label: 'Stopped clock · 7:42' },
-  { id: 'prints', x: 462, y: 124, w: 350, h: 128, label: 'Sun · Moon · Star prints' },
+  { id: 'prints', x: 462, y: 124, w: 350, h: 128, label: 'Prints · orrery below' },
   { id: 'plant', x: 462, y: 348, w: 92, h: 108, label: 'Fern in a clay pot' },
   { id: 'desk', x: 560, y: 380, w: 262, h: 76, label: 'Desk' },
   { id: 'drawer', x: 560, y: 482, w: 200, h: 78, label: 'LOCK 1 · Desk drawer' },
@@ -376,7 +376,8 @@ export function drawRoom(c, state, t, hoverId) {
     text(c, '♪', 300 + Math.sin(t * 2) * 8, 190 - (t % 2) * 18, 30, 'rgba(122,59,79,0.8)');
     text(c, '♫', 360 + Math.cos(t * 1.7) * 8, 210 - ((t + 1) % 2) * 18, 24, 'rgba(23,94,99,0.8)');
   }
-  if (state.scaleSolved) plate(c, 640, 150, '★ ALL SIX LOCKS OPEN ★');
+  if (state.orrerySolved) plate(c, 640, 150, '★ ALL SEVEN LOCKS OPEN ★');
+  else if (state.scaleSolved) plate(c, 640, 150, '★ SIX DOWN — THE ORRERY WAITS ★');
   // hover highlight
   const spot = HOTSPOTS.find((s) => s.id === hoverId);
   if (spot) {
@@ -428,6 +429,11 @@ export function drawItemIcon(c, id, x, y, s) {
   } else if (id === 'moonGear') {
     gear(c, 0, 0, 17 * u, 9, '#9aa7ad', 0.4);
     text(c, '☾', 0, 1 * u, 20 * u, INK);
+  } else if (id === 'starKey') {
+    c.strokeStyle = BRASS; c.lineWidth = 5 * u; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(-4 * u, 0); c.lineTo(19 * u, 0); c.stroke();
+    c.beginPath(); c.moveTo(12 * u, 0); c.lineTo(12 * u, 8 * u); c.moveTo(19 * u, 0); c.lineTo(19 * u, 10 * u); c.stroke();
+    text(c, '★', -13 * u, 1 * u, 24 * u, '#f2c14e');
   } else if (id === 'weights') {
     c.fillStyle = BRASS;
     rr(c, -18 * u, 2 * u, 15 * u, 15 * u, 3 * u); c.fill();
