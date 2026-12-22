@@ -358,6 +358,25 @@ export function drawRoom(c, state, t, hoverId) {
   drawCabinet(c, state);
   drawSafe(c, state);
   drawDoor(c, state, t);
+  // v2 transformation: prism beam across the room once fitted; the room
+  // visibly wakes up as locks 4-6 fall (beam steadies, gears spin up).
+  if (state.prismFitted) {
+    const a = state.mirrorSolved ? 0.5 : 0.22 + Math.sin(t * 4) * 0.06;
+    c.strokeStyle = `rgba(255,217,77,${a})`; c.lineWidth = state.mirrorSolved ? 9 : 6;
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    c.beginPath(); c.moveTo(150, 300); c.lineTo(430, 430); c.lineTo(700, 250); c.lineTo(880, 400);
+    if (state.mirrorSolved) c.lineTo(300, 250);
+    c.stroke();
+    c.fillStyle = '#bfe3ea'; c.strokeStyle = TEAL; c.lineWidth = 3;
+    c.beginPath(); c.moveTo(150, 272); c.lineTo(176, 322); c.lineTo(124, 322); c.closePath(); c.fill(); c.stroke();
+  }
+  if (state.chimeSolved) {
+    gear(c, 824, 132, 17, 9, 'rgba(201,138,45,0.95)', t * 1.4);
+    gear(c, 1180, 150, 22, 10, 'rgba(138,90,52,0.85)', -t * 0.9);
+    text(c, '♪', 300 + Math.sin(t * 2) * 8, 190 - (t % 2) * 18, 30, 'rgba(122,59,79,0.8)');
+    text(c, '♫', 360 + Math.cos(t * 1.7) * 8, 210 - ((t + 1) % 2) * 18, 24, 'rgba(23,94,99,0.8)');
+  }
+  if (state.scaleSolved) plate(c, 640, 150, '★ ALL SIX LOCKS OPEN ★');
   // hover highlight
   const spot = HOTSPOTS.find((s) => s.id === hoverId);
   if (spot) {
@@ -399,6 +418,22 @@ export function drawItemIcon(c, id, x, y, s) {
     c.beginPath(); c.moveTo(-16 * u, -12 * u); c.lineTo(2 * u, -12 * u); c.lineTo(2 * u, 6 * u); c.stroke();
     c.fillStyle = WOOD; rr(c, -5 * u, 4 * u, 14 * u, 16 * u, 6 * u); c.fill();
     c.fillStyle = BRASS; c.beginPath(); c.arc(-16 * u, -12 * u, 6 * u, 0, 7); c.fill();
+  } else if (id === 'prism') {
+    c.fillStyle = '#bfe3ea'; c.strokeStyle = TEAL; c.lineWidth = 3 * u;
+    c.beginPath(); c.moveTo(0, -18 * u); c.lineTo(17 * u, 14 * u); c.lineTo(-17 * u, 14 * u); c.closePath(); c.fill(); c.stroke();
+    c.strokeStyle = '#ffd94d'; c.lineWidth = 4 * u; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(-20 * u, -8 * u); c.lineTo(-6 * u, 0); c.stroke();
+    c.strokeStyle = CORAL; c.beginPath(); c.moveTo(7 * u, 2 * u); c.lineTo(21 * u, -4 * u); c.stroke();
+    c.strokeStyle = TEAL; c.beginPath(); c.moveTo(7 * u, 6 * u); c.lineTo(21 * u, 10 * u); c.stroke();
+  } else if (id === 'moonGear') {
+    gear(c, 0, 0, 17 * u, 9, '#9aa7ad', 0.4);
+    text(c, '☾', 0, 1 * u, 20 * u, INK);
+  } else if (id === 'weights') {
+    c.fillStyle = BRASS;
+    rr(c, -18 * u, 2 * u, 15 * u, 15 * u, 3 * u); c.fill();
+    rr(c, -2 * u, -6 * u, 17 * u, 23 * u, 3 * u); c.fill();
+    text(c, '8', 6 * u, 6 * u, 15 * u, INK, 'center', '700', 'monospace');
+    text(c, '3', -10 * u, 10 * u, 12 * u, INK, 'center', '700', 'monospace');
   }
   c.restore();
 }

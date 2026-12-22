@@ -1,13 +1,16 @@
-// The Clockmaker's Vault — one room, three chained locks, one way out.
-// Canvas point-and-click: hotspots, inventory select-and-use, keypad and
-// dial close-ups, stall hint, timer, procedural sound, keyboard support.
+// The Clockmaker's Vault v2 — one transforming room, six chained locks:
+// drawer, keypad, dial safe, harbour-light mirrors, five bells, balance.
+// Canvas point-and-click: hotspots, inventory select-and-use, close-up
+// lock panels, tiered stall hint, timer, score, procedural sound, keyboard.
 import {
   newGame, clickHotspot, pressKeypad, turnDial, commitDial,
-  selectItem, useHint, shotState, ITEMS,
+  rotateMirror, mirrorBeam, pressBell, toggleWeight, submitScale,
+  selectItem, useHint, shotState, locksOpen, score, grade,
+  ITEMS, CHIME_SEQ, WEIGHTS, SCALE_TARGET,
 } from './puzzle-state.js';
 import { W, H, HOTSPOTS, drawRoom, drawItemIcon, rr, text, INK, CREAM, TEAL, TEAL_D, BRASS, BRASS_L, CORAL } from './room-art.js';
-import { drawKeypad, drawDial } from './lock-overlays.js';
-import { playSound, tickSound } from './sound.js';
+import { drawKeypad, drawDial, drawMirror, drawChime, drawScale } from './lock-overlays.js';
+import { playSound, tickSound, bellTone } from './sound.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -18,15 +21,17 @@ const params = new URLSearchParams(location.search);
 const shot = params.get('shot');
 
 let state = shot ? shotState(shot) : newGame();
-let overlay = shot === 'keypad' ? 'keypad' : shot === 'dial' ? 'dial' : null;
+let overlay = ['keypad', 'dial', 'mirror', 'chime', 'scale'].includes(shot) ? shot : null;
 let overlayButtons = [];
 let hoverId = null;
+let chimePlayAt = null; // performance.now() when bell playback started
 let startedAt = performance.now();
-let frozenElapsed = shot === 'cover' ? 154 : shot === 'keypad' ? 187 : shot === 'dial' ? 326 : shot === 'win' ? 431 : null;
+let frozenElapsed = shot === 'cover' ? 354 : shot === 'mirror' ? 412 : shot === 'chime' ? 528 : shot === 'scale' ? 611 : shot === 'win' ? 684 : null;
 let winElapsed = frozenElapsed;
 let shakeUntil = 0;
 let floaters = []; // {str, x, y, born}
 let lastTickSecond = -1;
+let lastBellStep = -1;
 
 function elapsed() {
   if (frozenElapsed !== null && shot) return frozenElapsed;
@@ -40,11 +45,18 @@ function fmt(sec) {
 function announce() { if (statusEl) statusEl.textContent = state.message; }
 announce();
 
+function playChime() { chimePlayAt = performance.now(); }
 function act(event) {
   playSound(event);
-  if (event === 'error') shakeUntil = performance.now() + 320;
+  if (event === 'error') {
+    shakeUntil = performance.now() + 320;
+    if (overlay === 'chime') playChime(); // clock replays after a wrong bell
+  }
   if (event === 'open-keypad') overlay = 'keypad';
   if (event === 'open-dial') overlay = 'dial';
+  if (event === 'open-mirror') overlay = 'mirror';
+  if (event === 'open-scale') overlay = 'scale';
+  if (event === 'open-chime') { overlay = 'chime'; playChime(); }
   if (event === 'unlock') {
     overlay = null;
     floaters.push({ str: 'UNLOCKED', x: 640, y: 300, born: performance.now() });
@@ -67,13 +79,13 @@ function restart() {
 function drawHud(now) {
   // top bar
   ctx.fillStyle = TEAL_D; ctx.fillRect(0, 0, W, 60);
-  text(ctx, 'THE CLOCKMAKER’S VAULT', 24, 31, 27, CREAM, 'left');
-  text(ctx, '3 locks · 1 room · 1 way out', 24, 52, 13, BRASS_L, 'left', '400');
-  const locks = [state.drawerOpen, state.cabinetOpen, state.safeOpen];
+  text(ctx, 'THE CLOCKMAKER’S VAULT', 24, 31, 25, CREAM, 'left');
+  text(ctx, '6 locks · light · bells · balance · 1 way out', 24, 52, 13, BRASS_L, 'left', '400');
+  const locks = locksOpen(state);
   locks.forEach((open, i) => {
-    const x = 560 + i * 92;
-    rr(ctx, x, 12, 84, 36, 18); ctx.fillStyle = open ? '#2e7d5b' : 'rgba(246,234,210,0.14)'; ctx.fill();
-    text(ctx, `${open ? '✓' : '🔒'} LOCK ${i + 1}`, x + 42, 31, 15, CREAM);
+    const x = 414 + i * 86;
+    rr(ctx, x, 12, 78, 36, 18); ctx.fillStyle = open ? '#2e7d5b' : 'rgba(246,234,210,0.14)'; ctx.fill();
+    text(ctx, `${open ? '✓' : '🔒'} ${i + 1}`, x + 40, 31, 16, CREAM);
   });
   text(ctx, `⏱ ${fmt(elapsed())}`, 1006, 31, 24, CREAM, 'center', '700', 'monospace');
   // hint button: glows only when the player has stalled
@@ -120,10 +132,11 @@ function drawWin(now) {
   ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
   ctx.strokeStyle = BRASS; ctx.lineWidth = 4; rr(ctx, x, y, w, h, 20); ctx.stroke();
   text(ctx, '☀ YOU ESCAPED ☀', 640, y + 62, 44, TEAL);
-  text(ctx, 'Sun, Moon and Star let you go. The clocks can keep their secret.', 640, y + 112, 18, INK, 'center', '400');
-  text(ctx, `Time ${fmt(winElapsed ?? elapsed())}  ·  Hints ${state.hintsUsed}  ·  Moves ${state.moves}`, 640, y + 158, 21, INK, 'center', '700', 'monospace');
-  const grade = state.hintsUsed === 0 ? 'Flawless — the clockmaker would hire you.' : state.hintsUsed <= 2 ? 'Sharp eyes. The room barely slowed you.' : 'Out is out. The gulls approve.';
-  text(ctx, grade, 640, y + 198, 18, '#5a6a72', 'center', '400');
+  text(ctx, 'Light, bells and balance let you go. Behind you, the clock ticks on.', 640, y + 112, 18, INK, 'center', '400');
+  const secs = winElapsed ?? elapsed();
+  text(ctx, `Time ${fmt(secs)}  ·  Hints ${state.hintsUsed}  ·  Moves ${state.moves}`, 640, y + 150, 21, INK, 'center', '700', 'monospace');
+  text(ctx, `SCORE ${score(state, secs).toLocaleString('en-US')}`, 640, y + 186, 26, CORAL, 'center', '700', 'monospace');
+  text(ctx, grade(state, secs), 640, y + 216, 18, '#5a6a72', 'center', '400');
   rr(ctx, 640 - 130, y + 228, 260, 52, 26); ctx.fillStyle = CORAL; ctx.fill();
   text(ctx, '↺ PLAY AGAIN', 640, y + 255, 21, '#fff');
 }
@@ -140,6 +153,20 @@ function frame(now) {
   const shake = now < shakeUntil ? Math.sin(now / 16) * 6 : 0;
   if (overlay === 'keypad') overlayButtons = drawKeypad(ctx, state, shake);
   if (overlay === 'dial') overlayButtons = drawDial(ctx, state, shake);
+  if (overlay === 'mirror') overlayButtons = drawMirror(ctx, state, mirrorBeam(state), t);
+  if (overlay === 'scale') overlayButtons = drawScale(ctx, state, WEIGHTS, SCALE_TARGET);
+  if (overlay === 'chime') {
+    // playback: five bells, 650ms apart, flash + tone on each beat
+    let flash = shot === 'chime' ? CHIME_SEQ[2] : -1, playing = false;
+    if (chimePlayAt !== null && !shot) {
+      const step = Math.floor((now - chimePlayAt) / 650);
+      if (step < CHIME_SEQ.length) {
+        playing = true; flash = CHIME_SEQ[step];
+        if (step !== lastBellStep) { lastBellStep = step; bellTone(flash); }
+      } else { chimePlayAt = null; lastBellStep = -1; }
+    }
+    overlayButtons = drawChime(ctx, state, flash, playing);
+  }
   drawHud(now);
   if (state.won && winShownAt === null) winShownAt = now;
   drawWin(now);
@@ -194,6 +221,14 @@ canvas.addEventListener('pointerdown', (e) => {
     if (b.id.startsWith('key:')) { act(pressKeypad(state, b.id.slice(4), elapsed())); return; }
     if (b.id === 'dial:commit') { act(commitDial(state, elapsed())); return; }
     if (b.id.startsWith('dial:')) { act(turnDial(state, Number(b.id.slice(5)))); return; }
+    if (b.id.startsWith('mirror:')) { act(rotateMirror(state, Number(b.id.slice(7)), elapsed())); return; }
+    if (b.id === 'chime:replay') { playChime(); return; }
+    if (b.id.startsWith('bell:')) {
+      if (chimePlayAt !== null) return; // still listening
+      act(pressBell(state, Number(b.id.slice(5)), elapsed())); return;
+    }
+    if (b.id.startsWith('weight:')) { act(toggleWeight(state, Number(b.id.slice(7)))); return; }
+    if (b.id === 'scale:submit') { act(submitScale(state, elapsed())); return; }
     return;
   }
   // room hotspots (later entries win overlaps: plant/desk over desk body)
@@ -214,6 +249,22 @@ window.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowLeft') act(turnDial(state, -1));
     else if (e.key === 'ArrowRight') act(turnDial(state, 1));
     else if (e.key === 'Enter') act(commitDial(state, elapsed()));
+    return;
+  }
+  if (overlay === 'mirror') {
+    const n = Number(e.key);
+    if (n >= 1 && n <= 3) act(rotateMirror(state, n - 1, elapsed()));
+    return;
+  }
+  if (overlay === 'chime') {
+    const n = Number(e.key);
+    if (n >= 1 && n <= 4 && chimePlayAt === null) act(pressBell(state, n - 1, elapsed()));
+    else if (e.key === 'r' || e.key === 'R') playChime();
+    return;
+  }
+  if (overlay === 'scale') {
+    if (e.key === 'Enter') act(submitScale(state, elapsed()));
+    else if (WEIGHTS.includes(Number(e.key))) act(toggleWeight(state, Number(e.key)));
     return;
   }
   const n = Number(e.key);

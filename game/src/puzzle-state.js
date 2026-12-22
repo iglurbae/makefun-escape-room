@@ -1,43 +1,50 @@
-// Pure puzzle logic for The Clockmaker's Vault: three chained locks.
+// Pure puzzle logic for The Clockmaker's Vault v2: six chained locks in
+// one transforming room.
 // Lock 1: desk drawer (brass key hidden in the plant pot).
 // Lock 2: keypad cabinet (code is the stopped clock's time, 7:42 -> 0742).
-// Lock 3: dial safe (SUN 12, MOON 4, STAR 27, order from the drawer note;
-//         the crank from the cabinet must be fitted before the dial turns).
-// Final:  iron key from the safe opens the door.
+// Lock 3: dial safe (SUN 12, MOON 4, STAR 27; crank fitted first) -> PRISM.
+// Lock 4: harbour light through the prism: rotate 3 mirrors so the beam
+//         bounces window -> mirror -> mirror -> mirror -> clock face.
+//         The lit clock face drops its MOON GEAR.
+// Lock 5: screwdriver opens the clock panel, moon gear restarts the clock,
+//         then repeat the 5-bell chime it plays -> pouch of brass WEIGHTS.
+// Lock 6: the desk balance: weights summing to exactly 11 open its
+//         counterweight drawer -> IRON KEY. Then the door.
 
 export const KEYPAD_CODE = '0742';
 export const DIAL_COMBO = [12, 4, 27];
 export const CLOCK_TIME = '7:42';
+export const MIRROR_SOLUTION = [2, 0, 3];      // each mirror 0..3 (45-degree steps)
+export const CHIME_SEQ = [2, 0, 3, 1, 2];      // bells 0..3, low to high
+export const BELL_NAMES = ['Harbour bell', 'Chapel bell', 'Clock bell', 'Gull bell'];
+export const WEIGHTS = [1, 2, 3, 5, 8];
+export const SCALE_TARGET = 11;
 
 export const ITEMS = {
   brassKey: { name: 'Brass key', blurb: 'Small, warm, smells of soil.' },
-  screwdriver: { name: 'Screwdriver', blurb: 'Flat head, well used.' },
+  screwdriver: { name: 'Screwdriver', blurb: 'Flat head, well used. Panels fear it.' },
   note: { name: 'Drawer note', blurb: '"Sun first, then Moon, then Star."' },
   pocketWatch: { name: 'Pocket watch', blurb: 'Stopped at 7:42, like everything here.' },
   crank: { name: 'Crank handle', blurb: 'Fits something round and stubborn.' },
+  prism: { name: 'Sun prism', blurb: 'It splits harbour light into a ribbon.' },
+  moonGear: { name: 'Moon gear', blurb: 'Silver teeth, one moon engraved.' },
+  weights: { name: 'Brass weights', blurb: '1, 2, 3, 5 and 8. For a balance.' },
   ironKey: { name: 'Iron key', blurb: 'Heavy. This is the way out.' },
 };
 
 export function newGame() {
   return {
-    items: [],            // inventory ids, in pickup order
-    selected: null,       // selected inventory id
-    plantSearched: false,
-    drawerOpen: false,
-    cabinetOpen: false,
-    crankFitted: false,
-    safeOpen: false,
-    doorOpen: false,
-    clockRead: false,
-    printsRead: false,
-    keypadEntry: '',
-    dialValue: 0,
-    dialProgress: [],     // committed dial numbers
-    hintsUsed: 0,
-    moves: 0,
-    won: false,
-    message: 'The clockmaker locked you in with his clocks. Find a way out.',
-    lastProgressAt: 0,    // seconds since start, for the stall hint
+    items: [], selected: null,
+    plantSearched: false, drawerOpen: false, cabinetOpen: false,
+    crankFitted: false, safeOpen: false, doorOpen: false,
+    clockRead: false, printsRead: false,
+    keypadEntry: '', dialValue: 0, dialProgress: [],
+    prismFitted: false, mirrorAngles: [0, 1, 2], mirrorSolved: false,
+    panelOpen: false, gearFitted: false, chimeProgress: [], chimeSolved: false,
+    scaleSelected: [], scaleSolved: false,
+    hintsUsed: 0, moves: 0, won: false,
+    message: 'The clockmaker locked you in with his clocks. Six locks. Find a way out.',
+    lastProgressAt: 0,
   };
 }
 
@@ -49,10 +56,22 @@ function take(state, id) {
   if (state.selected === id) state.selected = null;
 }
 export function has(state, id) { return state.items.includes(id); }
+export function locksOpen(state) {
+  return [state.drawerOpen, state.cabinetOpen, state.safeOpen,
+    state.mirrorSolved, state.chimeSolved, state.scaleSolved];
+}
+export function score(state, elapsedSec) {
+  const base = 6000 - Math.floor(elapsedSec) * 2 - state.hintsUsed * 250 - state.moves * 5;
+  return Math.max(100, base);
+}
+export function grade(state, elapsedSec) {
+  const s = score(state, elapsedSec);
+  if (state.hintsUsed === 0 && elapsedSec < 420) return 'S — Master of the Vault';
+  if (s >= 4500) return 'A — Sharp as a clock hand';
+  if (s >= 3200) return 'B — The gulls approve';
+  return 'C — Out is out';
+}
 
-// Clicking a room hotspot. `now` is elapsed seconds. Returns an event tag
-// the presentation layer turns into sound/animation: 'pickup', 'unlock',
-// 'error', 'open', 'win', 'info'.
 export function clickHotspot(state, spot, now = 0) {
   if (state.won && spot !== 'door') { say(state, 'Daylight. You are out.'); return 'info'; }
   switch (spot) {
@@ -67,12 +86,33 @@ export function clickHotspot(state, spot, now = 0) {
     }
     case 'clock': {
       state.clockRead = true;
-      say(state, `The grandfather clock stopped at ${CLOCK_TIME}. Its pendulum hangs perfectly still.`);
+      if (state.chimeSolved) { say(state, 'The clock ticks again, smug as a cat. 7:43, and counting.'); return 'info'; }
+      if (state.gearFitted) {
+        say(state, 'The restarted clock plays five bells. Listen, then ring them back in order.');
+        return 'open-chime';
+      }
+      if (state.selected === 'moonGear') {
+        if (!state.panelOpen) {
+          say(state, 'The moon gear belongs inside the clock, but its panel is screwed shut.');
+          return 'error';
+        }
+        state.gearFitted = true; take(state, 'moonGear'); progress(state, now);
+        say(state, 'The moon gear seats with a silver click. The pendulum shudders — then the clock CHIMES five bells.');
+        return 'open-chime';
+      }
+      if (state.selected === 'screwdriver' && state.mirrorSolved && !state.panelOpen) {
+        state.panelOpen = true; progress(state, now);
+        say(state, 'Four screws, one panel. Inside the clock: an empty gear socket shaped like a crescent moon.');
+        return 'unlock';
+      }
+      say(state, state.mirrorSolved
+        ? `The grandfather clock stopped at ${CLOCK_TIME}. Its back panel has four flat screws.`
+        : `The grandfather clock stopped at ${CLOCK_TIME}. Its pendulum hangs perfectly still.`);
       return 'info';
     }
     case 'prints': {
       state.printsRead = true;
-      say(state, 'Three framed prints: SUN 12 · MOON 4 · STAR 27. The faces are watching the safe.');
+      say(state, 'Three framed prints: SUN 12 · MOON 4 · STAR 27. Under the Moon print, tiny script: "light first, then bells, then balance."');
       return 'info';
     }
     case 'drawer': {
@@ -96,7 +136,7 @@ export function clickHotspot(state, spot, now = 0) {
       return 'open-keypad';
     }
     case 'safe': {
-      if (state.safeOpen) { say(state, 'The safe is open. It kept one thing only.'); return 'info'; }
+      if (state.safeOpen) { say(state, 'The safe is open. Velvet, and the shape of what it kept.'); return 'info'; }
       if (!state.crankFitted) {
         if (state.selected === 'crank') {
           state.crankFitted = true; take(state, 'crank'); progress(state, now);
@@ -111,11 +151,27 @@ export function clickHotspot(state, spot, now = 0) {
       say(state, 'Turn the dial: three numbers, in the order the room remembers.');
       return 'open-dial';
     }
+    case 'window': {
+      if (state.mirrorSolved) { say(state, 'The beam rests on the clock face, warm and steady.'); return 'info'; }
+      if (state.selected === 'prism' || state.prismFitted) {
+        if (!state.prismFitted) {
+          state.prismFitted = true; take(state, 'prism'); progress(state, now);
+          say(state, 'The prism mounts on the sill and throws a ribbon of light at three tilted MIRRORS. Bounce it onto the clock face.');
+        } else {
+          say(state, 'Three mirrors, one beam. Click a mirror to tilt it; land the light on the clock face.');
+        }
+        return 'open-mirror';
+      }
+      say(state, has(state, 'prism')
+        ? 'Morning light pours in. Select the sun prism, then click the window.'
+        : 'Pale morning over the harbour. The gulls are up. You should be too.');
+      return 'info';
+    }
     case 'door': {
       if (state.doorOpen) { say(state, 'Morning, and the whole street waking up.'); return 'info'; }
       if (state.selected === 'ironKey') {
         state.doorOpen = true; state.won = true; take(state, 'ironKey'); progress(state, now);
-        say(state, 'The iron key turns like it was oiled yesterday. You are out.');
+        say(state, 'Six locks, one key, and the iron key turns like it was oiled yesterday. You are out.');
         return 'win';
       }
       say(state, has(state, 'ironKey')
@@ -123,17 +179,18 @@ export function clickHotspot(state, spot, now = 0) {
         : 'The door is locked with a heavy iron lock. No key in sight — yet.');
       return has(state, 'ironKey') ? 'info' : 'error';
     }
-    case 'window': {
-      say(state, 'Pale morning over the harbour. The gulls are up. You should be too.');
-      return 'info';
-    }
     case 'desk': {
+      if (state.scaleSolved) { say(state, 'The balance sits level, its drawer open and empty.'); return 'info'; }
+      if (has(state, 'weights')) {
+        say(state, `A brass BALANCE on the desk, one pan holding a stone marked ${SCALE_TARGET}. Match it exactly.`);
+        return 'open-scale';
+      }
       if (!has(state, 'pocketWatch')) {
         give(state, 'pocketWatch'); progress(state, now);
-        say(state, 'On the desk: a POCKET WATCH, stopped at 7:42. Cold tea, and a ledger dated the same day on every page.');
+        say(state, 'On the desk: a POCKET WATCH stopped at 7:42, cold tea, and a brass balance with a stone marked 11.');
         return 'pickup';
       }
-      say(state, 'Tea, gone cold. A ledger of repairs, every page dated the same day.');
+      say(state, 'Tea, gone cold. A brass balance waits, one pan holding a stone marked 11.');
       return 'info';
     }
     default:
@@ -172,8 +229,8 @@ export function commitDial(state, now = 0) {
   if (state.dialValue === want) {
     state.dialProgress.push(state.dialValue);
     if (state.dialProgress.length === DIAL_COMBO.length) {
-      state.safeOpen = true; give(state, 'ironKey'); progress(state, now);
-      say(state, 'LOCK 3 OPEN — Sun, Moon, Star. On velvet inside: the IRON KEY.');
+      state.safeOpen = true; give(state, 'prism'); progress(state, now);
+      say(state, 'LOCK 3 OPEN — Sun, Moon, Star. On velvet inside: a SUN PRISM, not a key. The room is not done with you.');
       return 'unlock';
     }
     say(state, `A deep clunk. ${state.dialProgress.length} of 3 numbers set. Keep going.`);
@@ -184,13 +241,77 @@ export function commitDial(state, now = 0) {
   return 'error';
 }
 
+// Lock 4: rotate one mirror by a 45-degree step; solved when all three
+// angles bounce the beam onto the clock face.
+export function mirrorBeam(state) {
+  // how many mirrors are correctly angled, for beam-length feedback
+  let n = 0;
+  while (n < 3 && state.mirrorAngles[n] === MIRROR_SOLUTION[n]) n += 1;
+  return n;
+}
+export function rotateMirror(state, i, now = 0) {
+  if (state.mirrorSolved) return 'info';
+  state.mirrorAngles[i] = (state.mirrorAngles[i] + 1) % 4;
+  if (state.mirrorAngles.every((a, j) => a === MIRROR_SOLUTION[j])) {
+    state.mirrorSolved = true; give(state, 'moonGear'); progress(state, now);
+    say(state, 'LOCK 4 OPEN — the beam lands on the clock face, and a MOON GEAR drops into your hand.');
+    return 'unlock';
+  }
+  const n = mirrorBeam(state);
+  say(state, n === 0
+    ? 'The beam splashes against the wall. Tilt the first mirror.'
+    : `The beam bounces through ${n} mirror${n > 1 ? 's' : ''}… and misses. Keep tilting.`);
+  return 'click';
+}
+
+// Lock 5: ring the bells back in the clock's order.
+export function pressBell(state, bell, now = 0) {
+  if (state.chimeSolved) return 'info';
+  if (bell === CHIME_SEQ[state.chimeProgress.length]) {
+    state.chimeProgress.push(bell);
+    if (state.chimeProgress.length === CHIME_SEQ.length) {
+      state.chimeSolved = true; give(state, 'weights'); progress(state, now);
+      say(state, 'LOCK 5 OPEN — five bells, perfectly echoed. A drawer under the clock pops: BRASS WEIGHTS, 1 to 8.');
+      return 'unlock';
+    }
+    say(state, `${BELL_NAMES[bell]} rings true. ${state.chimeProgress.length} of 5.`);
+    return `bell:${bell}`;
+  }
+  state.chimeProgress = [];
+  say(state, `${BELL_NAMES[bell]} clangs wrong and the clock sulks. Watch it play the five bells again.`);
+  return 'error';
+}
+
+// Lock 6: choose weights summing to the stone's 11.
+export function toggleWeight(state, w) {
+  if (state.scaleSolved) return 'info';
+  state.scaleSelected = state.scaleSelected.includes(w)
+    ? state.scaleSelected.filter((x) => x !== w)
+    : [...state.scaleSelected, w];
+  const sum = state.scaleSelected.reduce((a, b) => a + b, 0);
+  say(state, sum === 0 ? 'The pan is empty. The stone says 11.'
+    : `Pan holds ${sum}. The stone says ${SCALE_TARGET}.${sum === SCALE_TARGET ? ' Level — pull the lever!' : ''}`);
+  return 'click';
+}
+export function submitScale(state, now = 0) {
+  const sum = state.scaleSelected.reduce((a, b) => a + b, 0);
+  if (sum === SCALE_TARGET) {
+    state.scaleSolved = true; give(state, 'ironKey'); progress(state, now);
+    say(state, 'LOCK 6 OPEN — perfectly balanced. The counterweight drawer slides out: the IRON KEY.');
+    return 'unlock';
+  }
+  say(state, sum < SCALE_TARGET
+    ? `Too light: ${sum} against ${SCALE_TARGET}. The drawer stays shut.`
+    : `Too heavy: ${sum} against ${SCALE_TARGET}. The beam slams down.`);
+  return 'error';
+}
+
 export function selectItem(state, id) {
   state.selected = state.selected === id ? null : id;
   if (state.selected) say(state, `${ITEMS[id].name} selected. ${ITEMS[id].blurb} Now click where it belongs.`);
   return 'click';
 }
 
-// The next useful step, for the stall hint. Ordered by the lock chain.
 export function nextHint(state) {
   if (state.won) return 'You are already out.';
   if (!state.plantSearched) return 'Search the room. Something small is hidden in plain sight — check the plant.';
@@ -199,6 +320,12 @@ export function nextHint(state) {
   if (!state.cabinetOpen) return `The keypad wants the stopped time as four digits: ${CLOCK_TIME} becomes 0742.`;
   if (!state.crankFitted) return 'Select the crank handle, then click the dial safe to fit it.';
   if (!state.safeOpen) return 'Dial the prints in the note\'s order: SUN 12, MOON 4, STAR 27. Commit each number.';
+  if (!state.prismFitted) return 'Select the sun prism, then click the window to mount it in the light.';
+  if (!state.mirrorSolved) return 'Click each mirror to tilt it. The beam must bounce through all three onto the clock face — watch how far it gets.';
+  if (!state.panelOpen) return 'Select the screwdriver, then click the clock to open its back panel.';
+  if (!state.gearFitted) return 'Select the moon gear, then click the clock to fit it in the crescent socket.';
+  if (!state.chimeSolved) return 'Watch the clock flash its five bells, then ring the same five in order.';
+  if (!state.scaleSolved) return 'Click the desk balance. Choose brass weights that sum to exactly 11, then pull the lever.';
   if (!state.doorOpen) return 'Select the iron key, then click the door.';
   return 'Walk out.';
 }
@@ -212,30 +339,43 @@ export function useHint(state) {
 // Deterministic mid-game states for screenshots (real game, preset state).
 export function shotState(name) {
   const s = newGame();
-  s.lastProgressAt = 10000; // never stalled in a screenshot
-  if (name === 'cover' || name === 'keypad') {
-    s.plantSearched = true; s.drawerOpen = true; s.clockRead = true; s.printsRead = true;
-    s.items = ['screwdriver', 'note', 'pocketWatch'];
-    s.keypadEntry = name === 'cover' ? '07' : '074';
-    s.message = name === 'cover'
-      ? 'The clock stopped at 7:42. The cabinet keypad wants four digits…'
-      : '074… one more digit. The stopped clock is the code.';
-    s.moves = 6;
-  } else if (name === 'dial') {
-    s.plantSearched = true; s.drawerOpen = true; s.clockRead = true; s.printsRead = true;
-    s.cabinetOpen = true; s.crankFitted = true;
-    s.items = ['screwdriver', 'note', 'pocketWatch'];
-    s.dialValue = 4; s.dialProgress = [12];
-    s.message = 'Sun 12 is set. Now Moon… the prints are watching.';
-    s.moves = 11;
-  } else if (name === 'win') {
+  s.lastProgressAt = 10000;
+  const base = () => {
     s.plantSearched = true; s.drawerOpen = true; s.clockRead = true; s.printsRead = true;
     s.cabinetOpen = true; s.crankFitted = true; s.safeOpen = true;
+    s.dialProgress = [...DIAL_COMBO];
+  };
+  if (name === 'cover') {
+    base(); s.prismFitted = true; s.mirrorAngles = [2, 0, 1];
+    s.items = ['screwdriver', 'note', 'pocketWatch'];
+    s.message = 'The prism throws harbour light at three mirrors. One more tilt…';
+    s.moves = 16;
+  } else if (name === 'mirror') {
+    base(); s.prismFitted = true; s.mirrorAngles = [2, 1, 2];
+    s.items = ['screwdriver', 'note', 'pocketWatch'];
+    s.message = 'Bounce the beam through all three mirrors onto the clock face.';
+    s.moves = 15;
+  } else if (name === 'chime') {
+    base(); s.prismFitted = true; s.mirrorAngles = [...MIRROR_SOLUTION]; s.mirrorSolved = true;
+    s.panelOpen = true; s.gearFitted = true; s.chimeProgress = [2, 0];
+    s.items = ['screwdriver', 'note', 'pocketWatch'];
+    s.message = 'The clock chimes five bells. Ring them back in order.';
+    s.moves = 21;
+  } else if (name === 'scale') {
+    base(); s.prismFitted = true; s.mirrorAngles = [...MIRROR_SOLUTION]; s.mirrorSolved = true;
+    s.panelOpen = true; s.gearFitted = true; s.chimeProgress = [...CHIME_SEQ]; s.chimeSolved = true;
+    s.items = ['screwdriver', 'note', 'pocketWatch', 'weights'];
+    s.scaleSelected = [8, 2];
+    s.message = 'Pan holds 10. The stone says 11. One more weight…';
+    s.moves = 26;
+  } else if (name === 'win') {
+    base(); s.prismFitted = true; s.mirrorAngles = [...MIRROR_SOLUTION]; s.mirrorSolved = true;
+    s.panelOpen = true; s.gearFitted = true; s.chimeProgress = [...CHIME_SEQ]; s.chimeSolved = true;
+    s.scaleSelected = [8, 3]; s.scaleSolved = true;
     s.doorOpen = true; s.won = true;
     s.items = ['screwdriver', 'note', 'pocketWatch'];
-    s.dialProgress = [...DIAL_COMBO];
-    s.message = 'The iron key turns like it was oiled yesterday. You are out.';
-    s.moves = 14;
+    s.message = 'Six locks, one key, and the iron key turns like it was oiled yesterday.';
+    s.moves = 29;
   }
   return s;
 }

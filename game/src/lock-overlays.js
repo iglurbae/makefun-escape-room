@@ -91,4 +91,135 @@ export function drawDial(c, state, shake = 0) {
   return buttons;
 }
 
+// Lock 4: prism + three tilting mirrors. Beam drawn through the correctly
+// angled prefix; the first wrong mirror splashes it off at an angle.
+export function drawMirror(c, state, beamCount, t = 0) {
+  const w = 880, h = 452, x = 640 - w / 2, y = 128;
+  const buttons = panel(c, x, y, w, h, 'LOCK 4 · HARBOUR LIGHT',
+    'Click a mirror to tilt it. Bounce the beam onto the clock face.');
+  const prism = { x: x + 92, y: y + 322 };
+  const mirrors = [
+    { x: x + 300, y: y + 322 }, { x: x + 505, y: y + 188 }, { x: x + 688, y: y + 322 },
+  ];
+  const target = { x: x + 792, y: y + 168 };
+  // window light source + prism
+  c.fillStyle = '#f2c14e'; c.beginPath(); c.arc(prism.x - 34, prism.y - 66, 26, 0, 7); c.fill();
+  c.fillStyle = 'rgba(242,193,78,0.35)'; c.beginPath(); c.arc(prism.x - 34, prism.y - 66, 42 + Math.sin(t * 3) * 4, 0, 7); c.fill();
+  c.fillStyle = '#bfe3ea'; c.strokeStyle = TEAL; c.lineWidth = 3;
+  c.beginPath(); c.moveTo(prism.x, prism.y - 34); c.lineTo(prism.x + 32, prism.y + 26); c.lineTo(prism.x - 32, prism.y + 26); c.closePath(); c.fill(); c.stroke();
+  text(c, 'PRISM', prism.x, prism.y + 52, 14, INK);
+  // clock face target
+  c.fillStyle = state.mirrorSolved ? '#ffe9a8' : '#22323a';
+  c.beginPath(); c.arc(target.x, target.y, 46, 0, 7); c.fill();
+  c.strokeStyle = BRASS; c.lineWidth = 6; c.beginPath(); c.arc(target.x, target.y, 46, 0, 7); c.stroke();
+  c.strokeStyle = state.mirrorSolved ? INK : CREAM; c.lineWidth = 5; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(target.x, target.y); c.lineTo(target.x - 8, target.y - 28);
+  c.moveTo(target.x, target.y); c.lineTo(target.x + 24, target.y + 12); c.stroke();
+  text(c, 'CLOCK FACE', target.x, target.y + 70, 14, INK);
+  // beam
+  const pts = [prism, ...mirrors.slice(0, beamCount)];
+  if (state.mirrorSolved) pts.push(target);
+  c.strokeStyle = 'rgba(242,193,78,0.45)'; c.lineWidth = 13; c.lineCap = 'round'; c.lineJoin = 'round';
+  c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y))); c.stroke();
+  c.strokeStyle = '#ffd94d'; c.lineWidth = 5;
+  c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y))); c.stroke();
+  if (!state.mirrorSolved && beamCount < 3) {
+    const from = pts[pts.length - 1];
+    const wrong = mirrors[beamCount];
+    const a = Math.atan2(wrong.y - from.y, wrong.x - from.x) + 0.9;
+    c.strokeStyle = 'rgba(242,193,78,0.8)'; c.lineWidth = 5;
+    c.beginPath(); c.moveTo(from.x, from.y);
+    c.lineTo(wrong.x, wrong.y); c.lineTo(wrong.x + Math.cos(a) * 84, wrong.y + Math.sin(a) * 84); c.stroke();
+    text(c, '✦', wrong.x + Math.cos(a) * 96, wrong.y + Math.sin(a) * 96, 26, CORAL);
+  }
+  mirrors.forEach((m, i) => {
+    const b = { id: `mirror:${i}`, x: m.x - 56, y: m.y - 56, w: 112, h: 112 };
+    const ang = (state.mirrorAngles[i] * Math.PI) / 4 + Math.PI / 5;
+    c.save(); c.translate(m.x, m.y); c.rotate(ang);
+    rr(c, -46, -9, 92, 18, 8); c.fillStyle = '#cfe8ee'; c.fill();
+    c.strokeStyle = TEAL; c.lineWidth = 3; rr(c, -46, -9, 92, 18, 8); c.stroke();
+    c.fillStyle = BRASS; c.fillRect(-46, 6, 92, 6);
+    c.restore();
+    c.fillStyle = BRASS; c.beginPath(); c.arc(m.x, m.y, 9, 0, 7); c.fill();
+    text(c, `MIRROR ${i + 1} · tilt ${state.mirrorAngles[i]}`, m.x, m.y + 76, 14, i < beamCount ? '#2e7d5b' : INK);
+    buttons.push(b);
+  });
+  text(c, state.mirrorSolved ? 'The beam rests on the clock face.' : `Beam through ${beamCount} of 3 mirrors.`,
+    x + w / 2, y + h - 20, 16, '#5a6a72', 'center', '400');
+  return buttons;
+}
+
+// Lock 5: four bells; `flash` is the bell currently ringing in playback.
+export function drawChime(c, state, flash = -1, playing = false) {
+  const w = 760, h = 452, x = 640 - w / 2, y = 128;
+  const buttons = panel(c, x, y, w, h, 'LOCK 5 · THE FIVE BELLS',
+    playing ? 'Listen… the clock is playing its five bells.' : 'Ring the five bells back in the clock\'s order.');
+  const names = ['HARBOUR', 'CHAPEL', 'CLOCK', 'GULL'];
+  const cols = ['#2e7d5b', '#38618c', CORAL, '#8a5aa0'];
+  names.forEach((n, i) => {
+    const bx = x + 56 + i * 168, by = y + 120, bw = 140, bh = 196;
+    const lit = flash === i;
+    rr(c, bx, by, bw, bh, 16); c.fillStyle = lit ? '#ffe9a8' : '#e8d5ae'; c.fill();
+    c.strokeStyle = lit ? CORAL : 'rgba(33,50,58,0.3)'; c.lineWidth = lit ? 5 : 2;
+    rr(c, bx, by, bw, bh, 16); c.stroke();
+    const cx = bx + bw / 2, cy = by + 92, r = 44 - i * 5;
+    c.fillStyle = cols[i];
+    c.beginPath(); c.moveTo(cx - r, cy + r * 0.75);
+    c.quadraticCurveTo(cx - r * 0.8, cy - r, cx, cy - r);
+    c.quadraticCurveTo(cx + r * 0.8, cy - r, cx + r, cy + r * 0.75);
+    c.closePath(); c.fill();
+    c.fillRect(cx - r - 6, cy + r * 0.75, (r + 6) * 2, 10);
+    c.beginPath(); c.arc(cx, cy + r * 0.75 + 22, 10, 0, 7); c.fillStyle = BRASS; c.fill();
+    text(c, '🔔', cx, cy - r - 18, 24, INK);
+    text(c, n, cx, by + bh - 34, 17, INK);
+    text(c, String(i + 1), cx, by + bh - 12, 14, '#5a6a72', 'center', '700', 'monospace');
+    buttons.push({ id: `bell:${i}`, x: bx, y: by, w: bw, h: bh });
+  });
+  for (let i = 0; i < 5; i++) {
+    const cx = x + w / 2 - 88 + i * 44, cy = y + 356;
+    c.beginPath(); c.arc(cx, cy, 14, 0, 7);
+    c.fillStyle = i < state.chimeProgress.length ? '#2e7d5b' : 'rgba(33,50,58,0.15)'; c.fill();
+    if (i < state.chimeProgress.length) text(c, '♪', cx, cy + 1, 16, CREAM);
+  }
+  const replay = { id: 'chime:replay', x: x + w / 2 - 110, y: y + 386, w: 220, h: 44 };
+  buttons.push(button(c, replay, '▶ HEAR IT AGAIN', TEAL, CREAM, 17));
+  return buttons;
+}
+
+// Lock 6: balance scale, weights toggle onto the pan, lever submits.
+export function drawScale(c, state, weights, target) {
+  const w = 820, h = 452, x = 640 - w / 2, y = 128;
+  const buttons = panel(c, x, y, w, h, 'LOCK 6 · THE BALANCE',
+    `Choose weights summing to exactly ${target}, then pull the lever.`);
+  const sum = state.scaleSelected.reduce((a, b) => a + b, 0);
+  const tilt = Math.max(-1, Math.min(1, (sum - target) / 8)) * 0.16;
+  const cx = x + w / 2, topY = y + 118, arm = 238;
+  c.strokeStyle = INK; c.lineWidth = 10; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(cx, topY); c.lineTo(cx, y + 300); c.stroke();
+  c.fillStyle = BRASS; c.beginPath(); c.arc(cx, topY, 16, 0, 7); c.fill();
+  rr(c, cx - 90, y + 300, 180, 20, 8); c.fillStyle = WOOD; c.fill();
+  const lx = cx - Math.cos(tilt) * arm, ly = topY - Math.sin(tilt) * arm;
+  const rx = cx + Math.cos(tilt) * arm, ry = topY + Math.sin(tilt) * arm;
+  c.strokeStyle = BRASS; c.lineWidth = 8;
+  c.beginPath(); c.moveTo(lx, ly); c.lineTo(rx, ry); c.stroke();
+  const pan = (px, py, label, fill) => {
+    c.strokeStyle = 'rgba(33,50,58,0.6)'; c.lineWidth = 3;
+    c.beginPath(); c.moveTo(px, py); c.lineTo(px - 62, py + 58); c.moveTo(px, py); c.lineTo(px + 62, py + 58); c.stroke();
+    c.fillStyle = fill; c.beginPath(); c.arc(px, py + 58, 68, 0.15 * Math.PI, 0.85 * Math.PI); c.fill();
+    text(c, label, px, py + 44, 30, INK, 'center', '700', 'monospace');
+  };
+  pan(lx, ly, String(sum), sum === target ? '#9fe8ae' : '#e8d5ae');
+  pan(rx, ry, `🪨 ${target}`, '#cfd8dc');
+  text(c, sum === target ? 'LEVEL!' : sum < target ? 'too light…' : 'too heavy!', cx, y + 352, 19,
+    sum === target ? '#2e7d5b' : CORAL);
+  weights.forEach((wt, i) => {
+    const on = state.scaleSelected.includes(wt);
+    const b = { id: `weight:${wt}`, x: x + 70 + i * 104, y: y + 372, w: 92, h: 52 };
+    buttons.push(button(c, b, on ? `✓ ${wt}` : String(wt), on ? TEAL : '#22323a', CREAM, 24));
+  });
+  const lever = { id: 'scale:submit', x: x + w - 196, y: y + 372, w: 150, h: 52 };
+  buttons.push(button(c, lever, '⚖ LEVER', CORAL, '#fff', 19));
+  return buttons;
+}
+
 export { TEAL_D };
